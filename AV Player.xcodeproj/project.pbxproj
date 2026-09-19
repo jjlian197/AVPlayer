@@ -13,6 +13,11 @@
 		A10000000000000000000005 /* VideoTileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* VideoTileView.swift */; };
 		A10000000000000000000006 /* VideoWallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* VideoWallView.swift */; };
 		A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* Assets.xcassets */; };
+		A10000000000000000000008 /* WebDAVModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* WebDAVModels.swift */; };
+		A10000000000000000000009 /* WebDAVCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* WebDAVCredentialStore.swift */; };
+		A10000000000000000000010 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* WebDAVClient.swift */; };
+		A10000000000000000000011 /* WebDAVSourceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* WebDAVSourceStore.swift */; };
+		A10000000000000000000012 /* WebDAVBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* WebDAVBrowserView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +30,11 @@
 		B10000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000008 /* AV Player.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AV Player.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000009 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		B10000000000000000000010 /* WebDAVModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* WebDAVCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVCredentialStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 /* WebDAVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 /* WebDAVSourceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVSourceStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* WebDAVBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVBrowserView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,7 +76,10 @@
 		};
 		D10000000000000000000004 /* Models */ = {
 			isa = PBXGroup;
-			children = (B10000000000000000000002 /* GridLayout.swift */);
+			children = (
+				B10000000000000000000002 /* GridLayout.swift */,
+				B10000000000000000000010 /* WebDAVModels.swift */,
+			);
 			path = Models;
 			sourceTree = "<group>";
 		};
@@ -75,6 +88,9 @@
 			children = (
 				B10000000000000000000003 /* PlayerSession.swift */,
 				B10000000000000000000004 /* VideoWallStore.swift */,
+				B10000000000000000000011 /* WebDAVCredentialStore.swift */,
+				B10000000000000000000012 /* WebDAVClient.swift */,
+				B10000000000000000000013 /* WebDAVSourceStore.swift */,
 			);
 			path = Playback;
 			sourceTree = "<group>";
@@ -84,6 +100,7 @@
 			children = (
 				B10000000000000000000005 /* VideoTileView.swift */,
 				B10000000000000000000006 /* VideoWallView.swift */,
+				B10000000000000000000014 /* WebDAVBrowserView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -158,6 +175,11 @@
 				A10000000000000000000004 /* VideoWallStore.swift in Sources */,
 				A10000000000000000000005 /* VideoTileView.swift in Sources */,
 				A10000000000000000000006 /* VideoWallView.swift in Sources */,
+				A10000000000000000000008 /* WebDAVModels.swift in Sources */,
+				A10000000000000000000009 /* WebDAVCredentialStore.swift in Sources */,
+				A10000000000000000000010 /* WebDAVClient.swift in Sources */,
+				A10000000000000000000011 /* WebDAVSourceStore.swift in Sources */,
+				A10000000000000000000012 /* WebDAVBrowserView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

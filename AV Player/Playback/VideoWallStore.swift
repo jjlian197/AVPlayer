@@ -26,6 +26,7 @@ final class VideoWallStore: ObservableObject {
     @Published private var sessionOrder: [Int]
 
     let sessions: [PlayerSession]
+    let webDAVSourceStore = WebDAVSourceStore()
 
     private let preferences: UserDefaults
 
@@ -60,6 +61,8 @@ final class VideoWallStore: ObservableObject {
     }
 
     func importVideo(from url: URL, into session: PlayerSession) {
+        preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
+
         let didStartAccessingSecurityScope = url.startAccessingSecurityScopedResource()
         defer {
             if didStartAccessingSecurityScope {
@@ -82,6 +85,18 @@ final class VideoWallStore: ObservableObject {
         }
     }
 
+    func importWebDAVVideo(from url: URL, displayName: String, into session: PlayerSession) {
+        do {
+            let playbackURL = try webDAVSourceStore.playbackURL(for: url)
+            session.load(url: playbackURL, displayName: displayName)
+            preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
+            preferences.set(url.absoluteString, forKey: PreferenceKey.remoteVideo(session.id))
+            preferences.set(displayName, forKey: PreferenceKey.title(session.id))
+        } catch {
+            session.errorMessage = error.localizedDescription
+        }
+    }
+
     func activateAudio(for session: PlayerSession) {
         activeAudioSessionID = session.id
         sessions.forEach { $0.setMuted($0.id != session.id) }
@@ -91,10 +106,14 @@ final class VideoWallStore: ObservableObject {
     func playAllVisible() {
         if let immersiveFocusedSessionID,
            let focusedSession = sessions.first(where: { $0.id == immersiveFocusedSessionID }) {
-            focusedSession.play()
+            if !focusedSession.isFailed {
+                focusedSession.play()
+            }
             return
         }
-        visibleSessions.forEach { $0.play() }
+        visibleSessions
+            .filter { !$0.isFailed }
+            .forEach { $0.play() }
     }
 
     func pauseAll() {
@@ -172,6 +191,7 @@ final class VideoWallStore: ObservableObject {
     func clear(_ session: PlayerSession) {
         session.clear()
         preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
+        preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
         preferences.removeObject(forKey: PreferenceKey.title(session.id))
         if activeAudioSessionID == session.id { activeAudioSessionID = nil }
         if focusedSessionID == session.id { focusedSessionID = nil }
@@ -184,12 +204,31 @@ final class VideoWallStore: ObservableObject {
 
     private func restoreSessions() {
         for session in sessions {
+            if let remoteVideoURL = savedRemoteVideoURL(for: session) {
+                let title = preferences.string(forKey: PreferenceKey.title(session.id))
+                    ?? "画面 \(session.id + 1)"
+                do {
+                    let playbackURL = try webDAVSourceStore.playbackURL(for: remoteVideoURL)
+                    session.load(url: playbackURL, displayName: title)
+                } catch {
+                    session.errorMessage = "WebDAV 凭据不可用，请重新打开该视频。"
+                }
+                continue
+            }
+
             guard let bookmark = preferences.data(forKey: PreferenceKey.bookmark(session.id)) else { continue }
             let title = preferences.string(forKey: PreferenceKey.title(session.id)) ?? "画面 \(session.id + 1)"
             if !session.restore(bookmarkData: bookmark, displayName: title) {
                 preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
             }
         }
+    }
+
+    private func savedRemoteVideoURL(for session: PlayerSession) -> URL? {
+        guard let urlString = preferences.string(forKey: PreferenceKey.remoteVideo(session.id)) else {
+            return nil
+        }
+        return URL(string: urlString)
     }
 
     private func normalizeSessionOrder() {
@@ -288,5 +327,6 @@ private enum PreferenceKey {
     static let sessionOrder = "videoWall.sessionOrder"
     static let hasSeededTestVideos = "videoWall.hasSeededTestVideos"
     static func bookmark(_ id: Int) -> String { "videoWall.slot.\(id).bookmark" }
+    static func remoteVideo(_ id: Int) -> String { "videoWall.slot.\(id).remoteVideo" }
     static func title(_ id: Int) -> String { "videoWall.slot.\(id).title" }
 }

@@ -22,6 +22,11 @@ final class PlayerSession: ObservableObject, Identifiable {
     @Published var isImporting = false
     @Published var errorMessage: String?
 
+    var isFailed: Bool {
+        if case .failed = playbackState { return true }
+        return false
+    }
+
     private var securityScopedURL: URL?
     private var currentURL: URL?
     private var itemStatusObservation: NSKeyValueObservation?
@@ -74,6 +79,7 @@ final class PlayerSession: ObservableObject, Identifiable {
 
     func play() {
         guard hasMedia else { return }
+        guard !isFailed else { return }
         if let duration = player.currentItem?.duration.seconds,
            duration.isFinite,
            player.currentTime().seconds >= duration - 0.05 {
@@ -118,9 +124,7 @@ final class PlayerSession: ObservableObject, Identifiable {
                     self.playbackState = self.isPlaying ? .playing : .ready
                 case .failed:
                     let message = item.error?.localizedDescription ?? "视频加载失败。"
-                    self.playbackState = .failed(message)
-                    self.errorMessage = message
-                    self.isPlaying = false
+                    self.isolateFailedItem(message: message)
                 case .unknown:
                     self.playbackState = .buffering
                 @unknown default:
@@ -154,6 +158,17 @@ final class PlayerSession: ObservableObject, Identifiable {
     private func releaseSecurityScopedResource() {
         securityScopedURL?.stopAccessingSecurityScopedResource()
         securityScopedURL = nil
+    }
+
+    private func isolateFailedItem(message: String) {
+        // 失败的 AVPlayerItem 可能继续占用网络和解码资源；保留重试 URL，但立即释放资源，避免拖累其他画面。
+        player.pause()
+        itemStatusObservation = nil
+        player.replaceCurrentItem(with: nil)
+        releaseSecurityScopedResource()
+        playbackState = .failed(message)
+        errorMessage = message
+        isPlaying = false
     }
 
     deinit {

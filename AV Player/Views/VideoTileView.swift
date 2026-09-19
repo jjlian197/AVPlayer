@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct VideoTileView: View {
     @EnvironmentObject private var store: VideoWallStore
     @ObservedObject var session: PlayerSession
+    @State private var isWebDAVBrowserPresented = false
     var showsHeader = true
     var showsPlaybackControls = true
     var onVideoTap: (() -> Void)?
@@ -57,6 +58,13 @@ struct VideoTileView: View {
         ) { importResult in
             handleImport(importResult)
         }
+        .sheet(isPresented: $isWebDAVBrowserPresented) {
+            WebDAVBrowserView(
+                sourceStore: store.webDAVSourceStore,
+                session: session
+            )
+            .environmentObject(store)
+        }
     }
 
     private var header: some View {
@@ -97,6 +105,9 @@ struct VideoTileView: View {
                     Button("更换视频", systemImage: "folder") {
                         session.isImporting = true
                     }
+                    Button("从 WebDAV 更换", systemImage: "network") {
+                        isWebDAVBrowserPresented = true
+                    }
                     Button("移除", systemImage: "trash", role: .destructive) {
                         store.clear(session)
                     }
@@ -136,22 +147,26 @@ struct VideoTileView: View {
     }
 
     private var emptyState: some View {
-        Button {
-            session.isImporting = true
+        Menu {
+            Button("本地 / 文件提供器", systemImage: "folder") {
+                session.isImporting = true
+            }
+            Button("WebDAV", systemImage: "network") {
+                isWebDAVBrowserPresented = true
+            }
         } label: {
             VStack(spacing: 12) {
                 Image(systemName: "plus.rectangle.on.folder")
                     .font(.system(size: 34))
                 Text("选择视频")
                     .font(.headline)
-                Text("本地、网盘或 NAS")
+                Text("本地、网盘、NAS 或 WebDAV")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     private func handleImport(_ importResult: Result<[URL], Error>) {
