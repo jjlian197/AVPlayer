@@ -183,6 +183,7 @@ struct VideoTileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func handleImport(_ importResult: Result<[URL], Error>) {

@@ -72,30 +72,36 @@ struct VideoWallView: View {
         }
         #if DEBUG
         .task {
+            let envMode = ProcessInfo.processInfo.environment["AVPLAYER_SCREENSHOT_MODE"]
             let args = ProcessInfo.processInfo.arguments
-            if args.contains("--screenshot-9grid") {
+            let mode = envMode ?? (
+                args.contains("--screenshot-9grid") ? "9grid" :
+                args.contains("--screenshot-showcase") ? "showcase" :
+                args.contains("--screenshot-quad") ? "quad" :
+                args.contains("--screenshot-about") ? "about" :
+                args.contains("--screenshot-immersive") ? "immersive" : nil
+            )
+            if let mode {
                 store.loadDemoWall()
-                store.layout = .nine
-                store.presentationStyle = .flat
-                return
-            }
-            if args.contains("--screenshot-showcase") {
-                store.loadDemoWall()
-                store.layout = .nine
-                store.presentationStyle = .showcase
-                return
-            }
-            if args.contains("--screenshot-quad") {
-                store.loadDemoWall()
-                store.layout = .quad
-                store.presentationStyle = .flat
-                return
-            }
-            if args.contains("--screenshot-about") {
-                store.loadDemoWall()
-                store.layout = .quad
-                store.presentationStyle = .flat
-                isAboutPrivacyPresented = true
+                switch mode {
+                case "9grid":
+                    store.layout = .nine
+                    store.presentationStyle = .flat
+                case "showcase":
+                    store.layout = .nine
+                    store.presentationStyle = .showcase
+                case "quad":
+                    store.layout = .quad
+                    store.presentationStyle = .flat
+                case "about":
+                    store.layout = .quad
+                    store.presentationStyle = .flat
+                    isAboutPrivacyPresented = true
+                case "immersive":
+                    await toggleImmersiveSpace()
+                default:
+                    break
+                }
                 return
             }
             guard args.contains("--nine-video-smoke-test"),
@@ -107,9 +113,10 @@ struct VideoWallView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text("AV Player")
                 .font(.title2.bold())
+                .fixedSize()
 
             Picker("布局", selection: $store.layout) {
                 ForEach(GridLayout.allCases) { layout in
@@ -117,7 +124,7 @@ struct VideoWallView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 300)
+            .frame(width: 210)
             .disabled(store.focusedSessionID != nil)
 
             Picker("展示方式", selection: $store.presentationStyle) {
@@ -126,46 +133,56 @@ struct VideoWallView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 180)
+            .frame(width: 190)
             .disabled(store.focusedSessionID != nil)
 
             if store.focusedSessionID != nil {
                 Button("返回监控墙", systemImage: "rectangle.grid.2x2") {
                     store.focusedSessionID = nil
                 }
+                .fixedSize()
             }
 
             Button(
-                store.isImmersivePresented ? "退出环绕" : "进入 180° 环绕",
+                store.isImmersivePresented ? "退出环绕" : "180° 环绕",
                 systemImage: store.isImmersivePresented ? "rectangle.compress.vertical" : "vision.pro"
             ) {
                 Task { await toggleImmersiveSpace() }
             }
+            .fixedSize()
             .disabled(store.isImmersiveTransitioning)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if store.isDemoMode {
                 Button("退出示例", systemImage: "arrow.uturn.backward") {
                     store.exitDemoWall()
                 }
+                .fixedSize()
             } else {
                 Button("示例墙", systemImage: "sparkles.tv") {
                     store.loadDemoWall()
                 }
+                .fixedSize()
             }
-            Button("全部播放", systemImage: "play.fill") {
+            Button("播放", systemImage: "play.fill") {
                 store.playAllVisible()
             }
-            Button("全部暂停", systemImage: "pause.fill") {
+            .fixedSize()
+            .accessibilityLabel("全部播放")
+            Button("暂停", systemImage: "pause.fill") {
                 store.pauseAll()
             }
+            .fixedSize()
+            .accessibilityLabel("全部暂停")
             Button(
-                store.isAllMuted ? "恢复声音" : "全部静音",
+                store.isAllMuted ? "恢复声音" : "静音",
                 systemImage: store.isAllMuted ? "speaker.wave.2.fill" : "speaker.slash.fill"
             ) {
                 store.toggleMuteAll()
             }
+            .fixedSize()
+            .accessibilityLabel(store.isAllMuted ? "恢复声音" : "全部静音")
             Button {
                 isAboutPrivacyPresented = true
             } label: {

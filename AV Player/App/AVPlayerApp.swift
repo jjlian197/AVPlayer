@@ -10,7 +10,7 @@ struct AVPlayerApp: App {
             VideoWallView()
                 .environmentObject(videoWallStore)
         }
-        .defaultSize(width: 1_280, height: 820)
+        .defaultSize(width: 1_400, height: 860)
 
         WindowGroup(id: "mini-controls") {
             MiniControlBarView()
