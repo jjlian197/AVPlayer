@@ -2,7 +2,9 @@ import Foundation
 import Security
 
 enum WebDAVCredentialStore {
-    private static let service = "com.example.AVPlayer.webdav"
+    private static var service: String {
+        "\(Bundle.main.bundleIdentifier ?? "com.avplayer.spatialwall").webdav"
+    }
 
     static func save(password: String, for source: WebDAVSource) throws {
         guard let passwordData = password.data(using: .utf8) else {
@@ -56,15 +58,18 @@ enum WebDAVCredentialStore {
         }
     }
 
-    static func delete(for source: WebDAVSource) {
-        SecItemDelete(baseQuery(for: source) as CFDictionary)
+    static func delete(for source: WebDAVSource) throws {
+        let status = SecItemDelete(baseQuery(for: source) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw WebDAVError.keychainDeleteFailed(status)
+        }
     }
 
     private static func baseQuery(for source: WebDAVSource) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: source.baseURL.absoluteString
+            kSecAttrAccount as String: "\(source.id.uuidString):\(source.username)"
         ]
     }
 }

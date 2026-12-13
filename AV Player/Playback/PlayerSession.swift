@@ -2,11 +2,7 @@ import AVFoundation
 import Foundation
 
 enum PlaybackState: Equatable {
-    case empty
-    case ready
-    case buffering
-    case playing
-    case paused
+    case empty, ready, buffering, playing, paused
     case failed(String)
 }
 
@@ -14,11 +10,11 @@ enum PlaybackState: Equatable {
 final class PlayerSession: ObservableObject, Identifiable {
     let id: Int
     let player = AVPlayer()
-
     @Published private(set) var title: String
     @Published private(set) var hasMedia = false
     @Published private(set) var isPlaying = false
     @Published private(set) var playbackState: PlaybackState = .empty
+    @Published private(set) var isMuted = true
     @Published var isImporting = false
     @Published var errorMessage: String?
 
@@ -26,9 +22,14 @@ final class PlayerSession: ObservableObject, Identifiable {
         if case .failed = playbackState { return true }
         return false
     }
+    var currentPlaybackTime: TimeInterval {
+        player.currentTime().seconds
+    }
 
     private var securityScopedURL: URL?
     private var currentURL: URL?
+    @Published private(set) var wantsToPlay = false
+    private var failedToEndObserver: NSObjectProtocol?
     private var itemStatusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
 
@@ -40,34 +41,27 @@ final class PlayerSession: ObservableObject, Identifiable {
     }
 
     func load(url: URL, displayName: String? = nil) {
+        detachNativeItem()
         releaseSecurityScopedResource()
-
-        // 文档提供器可能返回沙盒外 URL；访问权必须覆盖整个播放周期。
-        if url.startAccessingSecurityScopedResource() {
-            securityScopedURL = url
-        }
-
+        // 文档访问权限必须覆盖播放周期，切换时不能提前释放。
+        if url.startAccessingSecurityScopedResource() { securityScopedURL = url }
         currentURL = url
-        let playerItem = AVPlayerItem(url: url)
-        player.replaceCurrentItem(with: playerItem)
-        observeStatus(of: playerItem)
+        wantsToPlay = false
         title = displayName ?? url.deletingPathExtension().lastPathComponent
         hasMedia = true
         isPlaying = false
         playbackState = .buffering
         errorMessage = nil
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        observeStatus(of: item)
     }
 
     func restore(bookmarkData: Data, displayName: String) -> Bool {
         var isStale = false
-
         do {
-            let url = try URL(
-                resolvingBookmarkData: bookmarkData,
-                options: [],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
+            let url = try URL(resolvingBookmarkData: bookmarkData, options: [],
+                              relativeTo: nil, bookmarkDataIsStale: &isStale)
             guard !isStale else { return false }
             load(url: url, displayName: displayName)
             return true
@@ -78,57 +72,66 @@ final class PlayerSession: ObservableObject, Identifiable {
     }
 
     func play() {
-        guard hasMedia else { return }
-        guard !isFailed else { return }
+        guard hasMedia, !isFailed else { return }
+        wantsToPlay = true
         if let duration = player.currentItem?.duration.seconds,
-           duration.isFinite,
-           player.currentTime().seconds >= duration - 0.05 {
+           duration.isFinite, player.currentTime().seconds >= duration - 0.05 {
             player.seek(to: .zero)
         }
         player.play()
     }
 
     func pause() {
+        wantsToPlay = false
         player.pause()
+        isPlaying = false
+        if hasMedia, !isFailed { playbackState = .paused }
     }
 
     func retry() {
         guard let currentURL else { return }
-        let retainedTitle = title
-        load(url: currentURL, displayName: retainedTitle)
+        load(url: currentURL, displayName: title)
         play()
     }
 
-    func setMuted(_ isMuted: Bool) {
-        player.isMuted = isMuted
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        player.isMuted = muted
     }
 
     func clear() {
-        pause()
-        player.replaceCurrentItem(with: nil)
-        itemStatusObservation = nil
+        wantsToPlay = false
+        detachNativeItem()
         releaseSecurityScopedResource()
         currentURL = nil
         title = "画面 \(id + 1)"
         hasMedia = false
+        isPlaying = false
         playbackState = .empty
         errorMessage = nil
     }
 
     private func observeStatus(of item: AVPlayerItem) {
+        failedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+        ) { [weak self, weak item] _ in
+            Task { @MainActor in
+                guard let self, let item, self.player.currentItem === item else { return }
+                self.handlePlaybackFailure()
+            }
+        }
         itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
-                guard let self else { return }
+                // KVO tasks may arrive after replacement; ignore obsolete items.
+                guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     self.playbackState = self.isPlaying ? .playing : .ready
                 case .failed:
-                    let message = item.error?.localizedDescription ?? "视频加载失败。"
-                    self.isolateFailedItem(message: message)
+                    self.handlePlaybackFailure()
                 case .unknown:
                     self.playbackState = .buffering
-                @unknown default:
-                    self.playbackState = .buffering
+                @unknown default: break
                 }
             }
         }
@@ -136,23 +139,42 @@ final class PlayerSession: ObservableObject, Identifiable {
 
     private func observePlayerTimeControlStatus() {
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let observedItem = player.currentItem
             Task { @MainActor in
-                guard let self, self.hasMedia else { return }
+                guard let self, self.hasMedia,
+                      let observedItem, self.player.currentItem === observedItem else { return }
                 switch player.timeControlStatus {
                 case .playing:
                     self.isPlaying = true
                     self.playbackState = .playing
                 case .paused:
                     self.isPlaying = false
-                    if case .failed = self.playbackState { return }
-                    self.playbackState = .paused
+                    if !self.isFailed { self.playbackState = .paused }
                 case .waitingToPlayAtSpecifiedRate:
+                    self.isPlaying = false
                     self.playbackState = .buffering
-                @unknown default:
-                    break
+                @unknown default: break
                 }
             }
         }
+    }
+
+    private func handlePlaybackFailure() {
+        isPlaying = false
+        wantsToPlay = false
+        let message = "无法播放此视频，请检查文件格式或网络连接。"
+        detachNativeItem()
+        releaseSecurityScopedResource()
+        playbackState = .failed(message)
+        errorMessage = message
+    }
+
+    private func detachNativeItem() {
+        itemStatusObservation = nil
+        if let failedToEndObserver { NotificationCenter.default.removeObserver(failedToEndObserver) }
+        failedToEndObserver = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
     }
 
     private func releaseSecurityScopedResource() {
@@ -160,18 +182,8 @@ final class PlayerSession: ObservableObject, Identifiable {
         securityScopedURL = nil
     }
 
-    private func isolateFailedItem(message: String) {
-        // 失败的 AVPlayerItem 可能继续占用网络和解码资源；保留重试 URL，但立即释放资源，避免拖累其他画面。
-        player.pause()
-        itemStatusObservation = nil
-        player.replaceCurrentItem(with: nil)
-        releaseSecurityScopedResource()
-        playbackState = .failed(message)
-        errorMessage = message
-        isPlaying = false
-    }
-
     deinit {
+        if let failedToEndObserver { NotificationCenter.default.removeObserver(failedToEndObserver) }
         itemStatusObservation?.invalidate()
         timeControlObservation?.invalidate()
         securityScopedURL?.stopAccessingSecurityScopedResource()

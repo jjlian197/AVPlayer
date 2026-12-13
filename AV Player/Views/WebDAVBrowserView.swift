@@ -16,6 +16,9 @@ struct WebDAVBrowserView: View {
     @State private var errorMessage: String?
     @State private var showsSettings = false
     @State private var didLoadSavedSource = false
+    @State private var activeRequestTask: Task<Void, Never>?
+    @State private var activeRequestID = UUID()
+    @State private var listedSourceID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -27,6 +30,10 @@ struct WebDAVBrowserView: View {
         }
         .frame(minWidth: 720, minHeight: 560)
         .onAppear(perform: loadSavedSource)
+        .onDisappear {
+            activeRequestTask?.cancel()
+            activeRequestTask = nil
+        }
     }
 
     private var directoryList: some View {
@@ -35,7 +42,7 @@ struct WebDAVBrowserView: View {
                 Section(currentURL.path) {
                     if canNavigateUp {
                         Button {
-                            Task { await loadDirectory(currentURL.deletingLastPathComponent()) }
+                            startDirectoryLoad(currentURL.deletingLastPathComponent())
                         } label: {
                             Label("上一级", systemImage: "arrow.up.circle")
                         }
@@ -44,7 +51,7 @@ struct WebDAVBrowserView: View {
                     ForEach(items) { item in
                         if item.isDirectory {
                             Button {
-                                Task { await loadDirectory(item.url) }
+                                startDirectoryLoad(item.url)
                             } label: {
                                 itemRow(item)
                             }
@@ -100,10 +107,17 @@ struct WebDAVBrowserView: View {
             }
 
             Section {
-                Button("连接") {
-                    Task { await connect() }
+                Button("验证并连接") {
+                    startConnect()
                 }
                 .disabled(isLoading)
+
+                if sourceStore.isConfigured {
+                    Button("清除已保存配置", role: .destructive) {
+                        forgetSource()
+                    }
+                    .disabled(isLoading)
+                }
 
                 if let errorMessage {
                     Text(errorMessage)
@@ -111,7 +125,7 @@ struct WebDAVBrowserView: View {
                 }
 
                 if baseURLText.lowercased().hasPrefix("http://") {
-                    Label("HTTP 地址会明文传输账号和视频数据，建议使用 HTTPS。", systemImage: "exclamationmark.triangle")
+                    Label("局域网 HTTP 会明文传输账号和视频数据，建议优先使用 HTTPS；公网地址仅支持 HTTPS。", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                 }
@@ -167,53 +181,122 @@ struct WebDAVBrowserView: View {
         }
 
         guard sourceStore.isConfigured else { return }
-        Task { await connectToSavedSource() }
+        startSavedSourceLoad()
     }
 
-    private func connectToSavedSource() async {
+    private func startSavedSourceLoad() {
+        activeRequestTask?.cancel()
+        let requestID = UUID()
+        activeRequestID = requestID
+        activeRequestTask = Task {
+            await connectToSavedSource(requestID: requestID)
+        }
+    }
+
+    private func startConnect() {
+        activeRequestTask?.cancel()
+        let requestID = UUID()
+        activeRequestID = requestID
+        activeRequestTask = Task {
+            await connect(requestID: requestID)
+        }
+    }
+
+    private func startDirectoryLoad(_ directoryURL: URL) {
+        activeRequestTask?.cancel()
+        let requestID = UUID()
+        activeRequestID = requestID
+        activeRequestTask = Task {
+            await loadDirectory(directoryURL, requestID: requestID)
+        }
+    }
+
+    private func connectToSavedSource(requestID: UUID) async {
+        isLoading = true
+        defer {
+            if activeRequestID == requestID { isLoading = false }
+        }
         do {
             let newClient = try sourceStore.makeClient()
-            client = newClient
             let baseURL = sourceStore.source?.baseURL
-            guard let baseURL else { throw WebDAVError.missingCredentials }
-            items = try await newClient.listDirectory(at: baseURL)
+            let sourceID = sourceStore.source?.id
+            guard let baseURL, let sourceID else { throw WebDAVError.missingCredentials }
+            let loadedItems = try await newClient.listDirectory(at: baseURL)
+            guard !Task.isCancelled, activeRequestID == requestID else { return }
+            client = newClient
+            listedSourceID = sourceID
+            items = loadedItems
             currentURL = baseURL
             errorMessage = nil
+        } catch is CancellationError {
+            return
         } catch {
+            guard activeRequestID == requestID else { return }
             errorMessage = error.localizedDescription
         }
     }
 
-    private func connect() async {
+    private func connect(requestID: UUID) async {
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            if activeRequestID == requestID { isLoading = false }
+        }
 
         do {
-            let baseURL = try sourceStore.save(
+            let (newClient, baseURL, loadedItems, savedSourceID) = try await sourceStore.verifyAndSave(
                 baseURLText: baseURLText,
                 username: username,
                 password: enteredPassword
             )
-            let newClient = try sourceStore.makeClient()
+            guard !Task.isCancelled, activeRequestID == requestID else { return }
             client = newClient
-            items = try await newClient.listDirectory(at: baseURL)
+            listedSourceID = savedSourceID
+            items = loadedItems
             currentURL = baseURL
             showsSettings = false
+        } catch is CancellationError {
+            return
         } catch {
+            guard activeRequestID == requestID else { return }
             errorMessage = error.localizedDescription
         }
     }
 
-    private func loadDirectory(_ directoryURL: URL) async {
+    private func loadDirectory(_ directoryURL: URL, requestID: UUID) async {
         guard let client else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            if activeRequestID == requestID { isLoading = false }
+        }
 
         do {
-            items = try await client.listDirectory(at: directoryURL)
+            let loadedItems = try await client.listDirectory(at: directoryURL)
+            guard !Task.isCancelled, activeRequestID == requestID else { return }
+            items = loadedItems
             currentURL = directoryURL
+        } catch is CancellationError {
+            return
+        } catch {
+            guard activeRequestID == requestID else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func forgetSource() {
+        activeRequestTask?.cancel()
+        do {
+            try store.forgetWebDAVSource()
+            baseURLText = ""
+            username = ""
+            enteredPassword = ""
+            currentURL = nil
+            listedSourceID = nil
+            items = []
+            client = nil
+            errorMessage = nil
+            showsSettings = true
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -223,6 +306,7 @@ struct WebDAVBrowserView: View {
         store.importWebDAVVideo(
             from: item.url,
             displayName: item.name,
+            expectedSourceID: listedSourceID,
             into: session
         )
         dismiss()

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私政策 / Privacy Policy - Spatial Wall - AV Player</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; max-width: 780px; margin: 40px auto; padding: 0 20px; line-height: 1.7; }
+    h1, h2 { line-height: 1.3; }
+    hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 32px 0; }
+    code { background: rgba(127,127,127,0.14); padding: 2px 6px; border-radius: 4px; font-size: 0.92em; }
+    .meta { color: gray; font-size: 0.95em; }
+  </style>
+</head>
+<body>
+  <h1>隐私政策 · Privacy Policy</h1>
+  <p class="meta">
+    应用名称：Spatial Wall - AV Player（<code>com.avplayer.spatialwall</code>）<br />
+    生效日期：2026-12-13 ｜ 开发者：Jie Lian ｜ 联系邮箱：<a href="mailto:lianjie1101@gmail.com">lianjie1101@gmail.com</a>
+  </p>
+
+  <h2>一、数据收集与追踪声明</h2>
+  <p><strong>Spatial Wall - AV Player</strong> 不收集、不追踪、不分析、也不向任何开发者服务器或第三方统计/广告服务上传您的任何个人数据。本应用不包含任何第三方跟踪或广告 SDK。</p>
+
+  <h2>二、本机存储说明</h2>
+  <ul>
+    <li><strong>布局与播放偏好</strong>（宫格路数、平面/环绕展示方式、画面顺序、本地文件安全书签、脱敏远程路径）：仅保存在本机 <code>UserDefaults</code>。</li>
+    <li><strong>WebDAV 服务器地址与用户名</strong>：仅保存在本机 <code>UserDefaults</code>。</li>
+    <li><strong>WebDAV 密码</strong>：加密保存在本机系统 <strong>Keychain（钥匙串）</strong>（<code>kSecAttrAccessibleWhenUnlockedThisDeviceOnly</code>），不会写入日志或上传第三方。</li>
+  </ul>
+
+  <h2>三、网络与本地网络权限</h2>
+  <ul>
+    <li>当您主动配置 WebDAV 服务器时，目录浏览与播放请求仅发送至您指定的目标服务器，并严格限制在同源（同协议、同主机、同端口）范围内。</li>
+    <li><strong>本地网络（Local Network）</strong> 权限仅用于连接局域网内的个人 NAS / WebDAV 服务；公网 WebDAV 地址强制使用 HTTPS。</li>
+  </ul>
+
+  <h2>四、数据清除与联系</h2>
+  <p>您可随时在应用内点击右上角 <strong>关于与隐私 →「清除已保存的 WebDAV 配置与密码」</strong> 立即删除本地服务器信息与 Keychain 密码，也可通过卸载应用清除全部本地数据。</p>
+  <p>支持页面：<a href="./support.html">技术支持与常见问题</a></p>
+
+  <hr />
+
+  <h2>English Summary</h2>
+  <p><strong>Spatial Wall - AV Player</strong> does not collect, track, or share any personal data. Playback preferences, security-scoped file bookmarks, and user-entered WebDAV server URLs/usernames are stored locally on your Apple Vision Pro in <code>UserDefaults</code>, while WebDAV passwords are stored securely in the device <strong>Keychain</strong> and sent only to the origin you configure. Public WebDAV requires HTTPS; Local Network access is used solely for LAN NAS/WebDAV servers.</p>
+  <p>You can delete saved WebDAV settings and Keychain credentials anytime in <strong>About &amp; Privacy → Clear Saved WebDAV Configuration &amp; Password</strong>. Contact: <a href="mailto:lianjie1101@gmail.com">lianjie1101@gmail.com</a>.</p>
+</body>
+</html>

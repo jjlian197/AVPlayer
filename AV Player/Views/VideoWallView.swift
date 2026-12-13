@@ -8,6 +8,7 @@ struct VideoWallView: View {
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @State private var isAboutPrivacyPresented = false
 
     var body: some View {
         VStack(spacing: 18) {
@@ -65,12 +66,44 @@ struct VideoWallView: View {
                 store.pauseAll()
             }
         }
+        .sheet(isPresented: $isAboutPrivacyPresented) {
+            AboutPrivacyView()
+                .environmentObject(store)
+        }
+        #if DEBUG
         .task {
-            guard ProcessInfo.processInfo.arguments.contains("--nine-video-smoke-test"),
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--screenshot-9grid") {
+                store.loadDemoWall()
+                store.layout = .nine
+                store.presentationStyle = .flat
+                return
+            }
+            if args.contains("--screenshot-showcase") {
+                store.loadDemoWall()
+                store.layout = .nine
+                store.presentationStyle = .showcase
+                return
+            }
+            if args.contains("--screenshot-quad") {
+                store.loadDemoWall()
+                store.layout = .quad
+                store.presentationStyle = .flat
+                return
+            }
+            if args.contains("--screenshot-about") {
+                store.loadDemoWall()
+                store.layout = .quad
+                store.presentationStyle = .flat
+                isAboutPrivacyPresented = true
+                return
+            }
+            guard args.contains("--nine-video-smoke-test"),
                   !store.hasAutoEnteredSmokeTest else { return }
             store.hasAutoEnteredSmokeTest = true
             await toggleImmersiveSpace()
         }
+        #endif
     }
 
     private var toolbar: some View {
@@ -108,18 +141,38 @@ struct VideoWallView: View {
             ) {
                 Task { await toggleImmersiveSpace() }
             }
+            .disabled(store.isImmersiveTransitioning)
 
             Spacer()
 
+            if store.isDemoMode {
+                Button("退出示例", systemImage: "arrow.uturn.backward") {
+                    store.exitDemoWall()
+                }
+            } else {
+                Button("示例墙", systemImage: "sparkles.tv") {
+                    store.loadDemoWall()
+                }
+            }
             Button("全部播放", systemImage: "play.fill") {
                 store.playAllVisible()
             }
             Button("全部暂停", systemImage: "pause.fill") {
                 store.pauseAll()
             }
-            Button("全部静音", systemImage: "speaker.slash.fill") {
-                store.muteAll()
+            Button(
+                store.isAllMuted ? "恢复声音" : "全部静音",
+                systemImage: store.isAllMuted ? "speaker.wave.2.fill" : "speaker.slash.fill"
+            ) {
+                store.toggleMuteAll()
             }
+            Button {
+                isAboutPrivacyPresented = true
+            } label: {
+                Image(systemName: "info.circle")
+            }
+            .accessibilityLabel("关于与隐私")
+            .help("关于与隐私")
         }
     }
 
@@ -144,20 +197,22 @@ struct VideoWallView: View {
     }
 
     private func toggleImmersiveSpace() async {
+        guard !store.isImmersiveTransitioning else { return }
+        store.isImmersiveTransitioning = true
+        defer { store.isImmersiveTransitioning = false }
+
         if store.isImmersivePresented {
-            store.clearImmersiveFocus()
+            store.isExitingImmersiveIntentionally = true
             await dismissImmersiveSpace()
-            store.isImmersivePresented = false
+            store.reconcileImmersiveDismissed()
+            dismissWindow(id: "mini-controls")
             return
         }
 
-        store.layout = .nine
-        store.presentationStyle = .showcase
         if case .opened = await openImmersiveSpace(id: "video-wall-immersive") {
-            store.isImmersivePresented = true
-            // 独立小窗口始终位于视野中；旧控制台关闭后不会遮住环绕画面。
+            store.applyImmersiveOpenState()
+            // 仅打开独立小窗，待小窗确认出现后再关闭旧控制台，避免失去控制入口。
             openWindow(id: "mini-controls")
-            dismissWindow(id: "main-controls")
         }
     }
 
@@ -204,7 +259,7 @@ struct ImmersiveVideoWallView: View {
         } update: { content, attachments in
             placeScreens(in: content, attachments: attachments)
         } attachments: {
-            ForEach(store.sessions) { session in
+            ForEach(store.orderedSessions) { session in
                 Attachment(id: session.id) {
                     VideoTileView(
                         session: session,
@@ -220,13 +275,19 @@ struct ImmersiveVideoWallView: View {
             }
 
         }
+        .onAppear {
+            store.isImmersivePresented = true
+        }
+        .onDisappear {
+            store.reconcileImmersiveDismissed()
+        }
     }
 
     private func placeScreens(
         in content: RealityViewContent,
         attachments: RealityViewAttachments
     ) {
-        let sessions = store.sessions
+        let sessions = store.orderedSessions
         let radius = Float(store.immersiveRadius)
         let screenScale = Float(store.immersiveScreenScale)
         let centerIndex = Float(sessions.count - 1) / 2
@@ -264,6 +325,7 @@ struct MiniControlBarView: View {
     @EnvironmentObject private var store: VideoWallStore
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @State private var isAboutPrivacyPresented = false
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
 
     var body: some View {
@@ -274,19 +336,15 @@ struct MiniControlBarView: View {
                 store.isAllMuted ? "恢复声音" : "全部静音",
                 systemImage: store.isAllMuted ? "speaker.wave.2.fill" : "speaker.slash.fill"
             ) {
-                if store.isAllMuted {
-                    store.unmuteAll()
-                } else {
-                    store.muteAll()
-                }
+                store.toggleMuteAll()
             }
             Divider().frame(height: 34)
             Button("退出环绕", systemImage: "rectangle.compress.vertical") {
                 Task {
-                    store.clearImmersiveFocus()
+                    store.isExitingImmersiveIntentionally = true
                     openWindow(id: "main-controls")
                     await dismissImmersiveSpace()
-                    store.isImmersivePresented = false
+                    store.reconcileImmersiveDismissed()
                     dismissWindow(id: "mini-controls")
                 }
             }
@@ -294,6 +352,79 @@ struct MiniControlBarView: View {
         .buttonStyle(.bordered)
         .padding(18)
         .background(.ultraThinMaterial)
-        .onAppear { print("Mini control window is visible.") }
+        .onAppear {
+            store.isMiniControlsVisible = true
+            if store.isImmersivePresented {
+                dismissWindow(id: "main-controls")
+            }
+            #if DEBUG
+            print("Mini control window is visible.")
+            #endif
+        }
+        .onDisappear {
+            store.isMiniControlsVisible = false
+            if store.isImmersivePresented && !store.isExitingImmersiveIntentionally {
+                openWindow(id: "main-controls")
+            }
+        }
+        .onChange(of: store.isImmersivePresented) { _, isPresented in
+            if !isPresented && !store.isExitingImmersiveIntentionally {
+                openWindow(id: "main-controls")
+                dismissWindow(id: "mini-controls")
+            }
+        }
+    }
+}
+
+private struct AboutPrivacyView: View {
+    @EnvironmentObject private var store: VideoWallStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var statusMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("隐私说明") {
+                    Text("AV Player 不会收集、追踪或向第三方上传任何个人数据。")
+                    Text("本地播放历史、布局偏好以及 WebDAV 服务器地址与用户名保存在本机 UserDefaults；WebDAV 密码保存在本机 Keychain，且仅发送至你主动配置的 WebDAV 服务器。")
+                    Link("在线隐私政策", destination: URL(string: "https://jjlian197.github.io/AVPlayer/privacy.html")!)
+                    Link("技术支持与常见问题", destination: URL(string: "https://jjlian197.github.io/AVPlayer/support.html")!)
+                }
+
+                Section("WebDAV 凭据管理") {
+                    if store.webDAVSourceStore.isConfigured {
+                        Button("清除已保存的 WebDAV 配置与密码", role: .destructive) {
+                            do {
+                                try store.forgetWebDAVSource()
+                                statusMessage = "已清除本地 WebDAV 配置与密钥串凭据。"
+                            } catch {
+                                statusMessage = error.localizedDescription
+                            }
+                        }
+                    } else {
+                        Text("当前未保存任何 WebDAV 凭据。")
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let statusMessage {
+                        Text(statusMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("版本") {
+                    LabeledContent("版本", value: "1.0")
+                    LabeledContent("示例视频来源", value: "内置合成测试图形（H.264/AAC，静音）")
+                }
+            }
+            .navigationTitle("关于与隐私")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .frame(minWidth: 520, minHeight: 420)
     }
 }

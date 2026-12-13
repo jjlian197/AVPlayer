@@ -27,7 +27,7 @@ struct VideoTileView: View {
                     } else {
                         PlayerSurfaceView(player: session.player)
                             .allowsHitTesting(false)
-                        
+
                         if let onVideoTap {
                             Color.clear
                                 .contentShape(Rectangle())
@@ -53,7 +53,7 @@ struct VideoTileView: View {
         .hoverEffect()
         .fileImporter(
             isPresented: $session.isImporting,
-            allowedContentTypes: [.movie, .video],
+            allowedContentTypes: VideoFileSupport.contentTypes,
             allowsMultipleSelection: false
         ) { importResult in
             handleImport(importResult)
@@ -101,26 +101,28 @@ struct VideoTileView: View {
                 )
                 .help(store.activeAudioSessionID == session.id ? "当前主音频" : "设为主音频")
 
-                Menu {
-                    Button("更换视频", systemImage: "folder") {
-                        session.isImporting = true
+                if !store.isDemoMode {
+                    Menu {
+                        Button("更换视频", systemImage: "folder") {
+                            session.isImporting = true
+                        }
+                        Button("从 WebDAV 更换", systemImage: "network") {
+                            isWebDAVBrowserPresented = true
+                        }
+                        Button("移除", systemImage: "trash", role: .destructive) {
+                            store.clear(session)
+                        }
+                        Button(
+                            store.swapSourceSessionID == nil ? "选择交换位置" : "与已选画面交换",
+                            systemImage: "arrow.left.arrow.right"
+                        ) {
+                            store.selectForSwap(session)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
                     }
-                    Button("从 WebDAV 更换", systemImage: "network") {
-                        isWebDAVBrowserPresented = true
-                    }
-                    Button("移除", systemImage: "trash", role: .destructive) {
-                        store.clear(session)
-                    }
-                    Button(
-                        store.swapSourceSessionID == nil ? "选择交换位置" : "与已选画面交换",
-                        systemImage: "arrow.left.arrow.right"
-                    ) {
-                        store.selectForSwap(session)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
             }
         }
     }
@@ -134,7 +136,7 @@ struct VideoTileView: View {
                 .background(.ultraThinMaterial, in: Capsule())
         case .failed(let message):
             HStack {
-                Text(message).lineLimit(1)
+                Text(message).lineLimit(2)
                 Button("重试") { session.retry() }
             }
             .font(.caption)
@@ -142,7 +144,18 @@ struct VideoTileView: View {
             .padding(8)
             .background(.red.opacity(0.75), in: Capsule())
         default:
-            EmptyView()
+            if let notice = session.errorMessage, !notice.isEmpty {
+                HStack(spacing: 8) {
+                    Text(notice).lineLimit(2)
+                    Button("关闭") { session.errorMessage = nil }
+                }
+                .font(.caption)
+                .foregroundStyle(.white)
+                .padding(8)
+                .background(.orange.opacity(0.85), in: Capsule())
+                .padding(8)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
         }
     }
 
@@ -153,6 +166,9 @@ struct VideoTileView: View {
             }
             Button("WebDAV", systemImage: "network") {
                 isWebDAVBrowserPresented = true
+            }
+            Button("加载示例视频墙", systemImage: "sparkles.tv") {
+                store.loadDemoWall()
             }
         } label: {
             VStack(spacing: 12) {

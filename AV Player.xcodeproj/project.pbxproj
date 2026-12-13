@@ -18,6 +18,10 @@
 		A10000000000000000000010 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* WebDAVClient.swift */; };
 		A10000000000000000000011 /* WebDAVSourceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* WebDAVSourceStore.swift */; };
 		A10000000000000000000012 /* WebDAVBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* WebDAVBrowserView.swift */; };
+		A10000000000000000000013 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* PrivacyInfo.xcprivacy */; };
+		A10000000000000000000014 /* DemoSpace1.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* DemoSpace1.mp4 */; };
+		A10000000000000000000015 /* DemoSpace2.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* DemoSpace2.mp4 */; };
+		A10000000000000000000016 /* DemoSpace3.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* DemoSpace3.mp4 */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +39,11 @@
 		B10000000000000000000012 /* WebDAVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClient.swift; sourceTree = "<group>"; };
 		B10000000000000000000013 /* WebDAVSourceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVSourceStore.swift; sourceTree = "<group>"; };
 		B10000000000000000000014 /* WebDAVBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVBrowserView.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B10000000000000000000017 /* DemoSpace1.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = DemoSpace1.mp4; sourceTree = "<group>"; };
+		B10000000000000000000018 /* DemoSpace2.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = DemoSpace2.mp4; sourceTree = "<group>"; };
+		B10000000000000000000019 /* DemoSpace3.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = DemoSpace3.mp4; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,7 +72,10 @@
 				D10000000000000000000004 /* Models */,
 				D10000000000000000000005 /* Playback */,
 				D10000000000000000000006 /* Views */,
+				D10000000000000000000008 /* Resources */,
 				B10000000000000000000007 /* Assets.xcassets */,
+				B10000000000000000000015 /* Info.plist */,
+				B10000000000000000000016 /* PrivacyInfo.xcprivacy */,
 			);
 			path = "AV Player";
 			sourceTree = "<group>";
@@ -111,6 +123,22 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		D10000000000000000000008 /* Resources */ = {
+			isa = PBXGroup;
+			children = (D10000000000000000000009 /* DemoVideos */);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		D10000000000000000000009 /* DemoVideos */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000017 /* DemoSpace1.mp4 */,
+				B10000000000000000000018 /* DemoSpace2.mp4 */,
+				B10000000000000000000019 /* DemoSpace3.mp4 */,
+			);
+			path = DemoVideos;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -139,7 +167,11 @@
 				LastSwiftUpdateCheck = 2700;
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
-					E10000000000000000000001 = { CreatedOnToolsVersion = 27.0; };
+					E10000000000000000000001 = {
+						CreatedOnToolsVersion = 27.0;
+						DevelopmentTeam = 24DMJ592MJ;
+						ProvisioningStyle = Automatic;
+					};
 				};
 			};
 			buildConfigurationList = F10000000000000000000001 /* Build configuration list for PBXProject "AV Player" */;
@@ -159,7 +191,13 @@
 		C10000000000000000000003 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (A10000000000000000000007 /* Assets.xcassets in Resources */);
+			files = (
+				A10000000000000000000007 /* Assets.xcassets in Resources */,
+				A10000000000000000000013 /* PrivacyInfo.xcprivacy in Resources */,
+				A10000000000000000000014 /* DemoSpace1.mp4 in Resources */,
+				A10000000000000000000015 /* DemoSpace2.mp4 in Resources */,
+				A10000000000000000000016 /* DemoSpace3.mp4 in Resources */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -196,13 +234,15 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = 24DMJ592MJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AV Player/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "AV Player";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.AVPlayer;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avplayer.spatialwall;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
@@ -220,12 +260,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24DMJ592MJ;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AV Player/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "AV Player";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.AVPlayer;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avplayer.spatialwall;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";

@@ -3,10 +3,19 @@ import Foundation
 @MainActor
 final class VideoWallStore: ObservableObject {
     @Published var layout: GridLayout {
-        didSet { preferences.set(layout.rawValue, forKey: PreferenceKey.layout) }
+        didSet {
+            if !isDemoMode && !isApplyingImmersiveLayout {
+                preferences.set(layout.rawValue, forKey: PreferenceKey.layout)
+            }
+            reconcileVisibilityPlayback()
+        }
     }
     @Published var presentationStyle: WallPresentationStyle {
-        didSet { preferences.set(presentationStyle.rawValue, forKey: PreferenceKey.presentationStyle) }
+        didSet {
+            if !isApplyingImmersiveLayout {
+                preferences.set(presentationStyle.rawValue, forKey: PreferenceKey.presentationStyle)
+            }
+        }
     }
     @Published var immersiveRadius: Double {
         didSet { preferences.set(immersiveRadius, forKey: PreferenceKey.immersiveRadius) }
@@ -15,17 +24,31 @@ final class VideoWallStore: ObservableObject {
         didSet { preferences.set(immersiveScreenScale, forKey: PreferenceKey.immersiveScreenScale) }
     }
     @Published var isImmersivePresented = false
+    @Published var isImmersiveTransitioning = false
+    @Published var isExitingImmersiveIntentionally = false
+    @Published var isMiniControlsVisible = false
+    @Published private(set) var isDemoMode = false
     @Published var immersiveFocusedSessionID: Int?
+    #if DEBUG
     var hasAutoEnteredSmokeTest = false
+    #endif
     private var playingSessionIDsBeforeImmersiveFocus = Set<Int>()
+    private var playingSessionIDsBeforeDemo = Set<Int>()
+    private var layoutBeforeDemo: GridLayout?
+    private var layoutBeforeImmersive: GridLayout?
+    private var presentationStyleBeforeImmersive: WallPresentationStyle?
+    private var isApplyingImmersiveLayout = false
     @Published private(set) var isAllMuted = false
     private var audibleSessionIDsBeforeMute = Set<Int>()
     @Published private(set) var activeAudioSessionID: Int?
-    @Published var focusedSessionID: Int?
+    @Published var focusedSessionID: Int? {
+        didSet { reconcileVisibilityPlayback() }
+    }
     @Published private(set) var swapSourceSessionID: Int?
     @Published private var sessionOrder: [Int]
 
     let sessions: [PlayerSession]
+    private let demoSessions: [PlayerSession]
     let webDAVSourceStore = WebDAVSourceStore()
 
     private let preferences: UserDefaults
@@ -40,20 +63,34 @@ final class VideoWallStore: ObservableObject {
         immersiveScreenScale = preferences.object(forKey: PreferenceKey.immersiveScreenScale) as? Double ?? 1.6
         sessionOrder = preferences.array(forKey: PreferenceKey.sessionOrder) as? [Int] ?? Array(0..<9)
         sessions = (0..<9).map { PlayerSession(id: $0) }
-        isAllMuted = sessions.allSatisfy { $0.player.isMuted }
+        demoSessions = (0..<9).map { PlayerSession(id: 100 + $0, title: "示例画面 \($0 + 1)") }
+        isAllMuted = sessions.allSatisfy { $0.isMuted }
         normalizeSessionOrder()
         restoreSessions()
+        #if DEBUG
         seedTestVideosIfNeeded()
         loadNineVideoSmokeTestIfRequested()
+        #endif
+    }
+
+    private var activeSessions: [PlayerSession] {
+        isDemoMode ? demoSessions : sessions
+    }
+
+    var orderedSessions: [PlayerSession] {
+        if isDemoMode {
+            return demoSessions
+        }
+        return sessionOrder.compactMap { id in
+            sessions.first(where: { $0.id == id })
+        }
     }
 
     var visibleSessions: [PlayerSession] {
-        if let focusedSessionID, let session = sessions.first(where: { $0.id == focusedSessionID }) {
+        if let focusedSessionID, let session = activeSessions.first(where: { $0.id == focusedSessionID }) {
             return [session]
         }
-        return sessionOrder.prefix(layout.rawValue).compactMap { id in
-            sessions.first(where: { $0.id == id })
-        }
+        return Array(orderedSessions.prefix(layout.rawValue))
     }
 
     var effectiveColumnCount: Int {
@@ -61,7 +98,9 @@ final class VideoWallStore: ObservableObject {
     }
 
     func importVideo(from url: URL, into session: PlayerSession) {
+        isDemoMode = false
         preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
+        preferences.removeObject(forKey: PreferenceKey.remoteSourceID(session.id))
 
         let didStartAccessingSecurityScope = url.startAccessingSecurityScopedResource()
         defer {
@@ -80,17 +119,30 @@ final class VideoWallStore: ObservableObject {
             session.load(url: url)
             save(bookmark: bookmark, title: session.title, for: session.id)
         } catch {
+            preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
+            preferences.removeObject(forKey: PreferenceKey.title(session.id))
             session.load(url: url)
             session.errorMessage = "视频已打开，但下次启动可能需要重新选择。"
         }
     }
 
-    func importWebDAVVideo(from url: URL, displayName: String, into session: PlayerSession) {
+    func importWebDAVVideo(
+        from url: URL,
+        displayName: String,
+        expectedSourceID: UUID? = nil,
+        into session: PlayerSession
+    ) {
         do {
-            let playbackURL = try webDAVSourceStore.playbackURL(for: url)
+            let sanitized = try webDAVSourceStore.sanitizedURL(for: url, expectedSourceID: expectedSourceID)
+            let playbackURL = try webDAVSourceStore.playbackURL(
+                for: sanitized.url,
+                expectedSourceID: sanitized.sourceID
+            )
+            isDemoMode = false
             session.load(url: playbackURL, displayName: displayName)
             preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
-            preferences.set(url.absoluteString, forKey: PreferenceKey.remoteVideo(session.id))
+            preferences.set(sanitized.url.absoluteString, forKey: PreferenceKey.remoteVideo(session.id))
+            preferences.set(sanitized.sourceID.uuidString, forKey: PreferenceKey.remoteSourceID(session.id))
             preferences.set(displayName, forKey: PreferenceKey.title(session.id))
         } catch {
             session.errorMessage = error.localizedDescription
@@ -99,13 +151,13 @@ final class VideoWallStore: ObservableObject {
 
     func activateAudio(for session: PlayerSession) {
         activeAudioSessionID = session.id
-        sessions.forEach { $0.setMuted($0.id != session.id) }
+        activeSessions.forEach { $0.setMuted($0.id != session.id) }
         isAllMuted = false
     }
 
     func playAllVisible() {
         if let immersiveFocusedSessionID,
-           let focusedSession = sessions.first(where: { $0.id == immersiveFocusedSessionID }) {
+           let focusedSession = activeSessions.first(where: { $0.id == immersiveFocusedSessionID }) {
             if !focusedSession.isFailed {
                 focusedSession.play()
             }
@@ -117,25 +169,34 @@ final class VideoWallStore: ObservableObject {
     }
 
     func pauseAll() {
-        sessions.forEach { $0.pause() }
+        playingSessionIDsBeforeImmersiveFocus.removeAll()
+        activeSessions.forEach { $0.pause() }
+    }
+
+    func toggleMuteAll() {
+        if isAllMuted {
+            unmuteAll()
+        } else {
+            muteAll()
+        }
     }
 
     func muteAll() {
         guard !isAllMuted else { return }
-        audibleSessionIDsBeforeMute = Set(sessions.filter { !$0.player.isMuted }.map(\.id))
+        audibleSessionIDsBeforeMute = Set(activeSessions.filter { !$0.isMuted }.map(\.id))
         activeAudioSessionID = nil
-        sessions.forEach { $0.setMuted(true) }
+        activeSessions.forEach { $0.setMuted(true) }
         isAllMuted = true
     }
 
     func unmuteAll() {
         guard isAllMuted else { return }
         if audibleSessionIDsBeforeMute.isEmpty {
-            let preferredSessionID = immersiveFocusedSessionID ?? sessionOrder.prefix(layout.rawValue).first
-            sessions.forEach { $0.setMuted($0.id != preferredSessionID) }
+            let preferredSessionID = immersiveFocusedSessionID ?? visibleSessions.first?.id
+            activeSessions.forEach { $0.setMuted($0.id != preferredSessionID) }
             activeAudioSessionID = preferredSessionID
         } else {
-            sessions.forEach { $0.setMuted(!audibleSessionIDsBeforeMute.contains($0.id)) }
+            activeSessions.forEach { $0.setMuted(!audibleSessionIDsBeforeMute.contains($0.id)) }
             activeAudioSessionID = audibleSessionIDsBeforeMute.count == 1
                 ? audibleSessionIDsBeforeMute.first
                 : nil
@@ -145,10 +206,12 @@ final class VideoWallStore: ObservableObject {
     }
 
     func toggleImmersiveFocus(for session: PlayerSession) {
+        #if DEBUG
         print("Immersive focus toggle requested for channel \(session.id + 1).")
+        #endif
         if immersiveFocusedSessionID == session.id {
             immersiveFocusedSessionID = nil
-            for otherSession in sessions where playingSessionIDsBeforeImmersiveFocus.contains(otherSession.id) {
+            for otherSession in activeSessions where playingSessionIDsBeforeImmersiveFocus.contains(otherSession.id) {
                 otherSession.play()
             }
             playingSessionIDsBeforeImmersiveFocus.removeAll()
@@ -156,18 +219,45 @@ final class VideoWallStore: ObservableObject {
         }
 
         if immersiveFocusedSessionID == nil {
-            playingSessionIDsBeforeImmersiveFocus = Set(sessions.filter(\.isPlaying).map(\.id))
+            playingSessionIDsBeforeImmersiveFocus = Set(
+                activeSessions.filter { $0.wantsToPlay || $0.isPlaying }.map(\.id)
+            )
         }
         immersiveFocusedSessionID = session.id
-        for otherSession in sessions where otherSession.id != session.id {
+        for otherSession in activeSessions where otherSession.id != session.id {
             otherSession.pause()
         }
         session.play()
     }
 
     func clearImmersiveFocus() {
-        guard let focusedSession = sessions.first(where: { $0.id == immersiveFocusedSessionID }) else { return }
+        guard let focusedSession = activeSessions.first(where: { $0.id == immersiveFocusedSessionID }) else { return }
         toggleImmersiveFocus(for: focusedSession)
+    }
+
+    func applyImmersiveOpenState() {
+        isApplyingImmersiveLayout = true
+        layoutBeforeImmersive = layout
+        presentationStyleBeforeImmersive = presentationStyle
+        layout = .nine
+        presentationStyle = .showcase
+        isApplyingImmersiveLayout = false
+        isImmersivePresented = true
+        isExitingImmersiveIntentionally = false
+    }
+
+    func reconcileImmersiveDismissed() {
+        clearImmersiveFocus()
+        playingSessionIDsBeforeImmersiveFocus.removeAll()
+        isImmersivePresented = false
+        if let savedLayout = layoutBeforeImmersive, let savedStyle = presentationStyleBeforeImmersive {
+            isApplyingImmersiveLayout = true
+            layout = savedLayout
+            presentationStyle = savedStyle
+            isApplyingImmersiveLayout = false
+        }
+        layoutBeforeImmersive = nil
+        presentationStyleBeforeImmersive = nil
     }
 
     func toggleFocus(for session: PlayerSession) {
@@ -175,6 +265,7 @@ final class VideoWallStore: ObservableObject {
     }
 
     func selectForSwap(_ session: PlayerSession) {
+        guard !isDemoMode else { return }
         guard let sourceID = swapSourceSessionID else {
             swapSourceSessionID = session.id
             return
@@ -186,15 +277,82 @@ final class VideoWallStore: ObservableObject {
 
         sessionOrder.swapAt(sourceIndex, destinationIndex)
         preferences.set(sessionOrder, forKey: PreferenceKey.sessionOrder)
+        reconcileVisibilityPlayback()
     }
 
     func clear(_ session: PlayerSession) {
         session.clear()
-        preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
-        preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
-        preferences.removeObject(forKey: PreferenceKey.title(session.id))
+        if !isDemoMode {
+            preferences.removeObject(forKey: PreferenceKey.bookmark(session.id))
+            preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
+            preferences.removeObject(forKey: PreferenceKey.remoteSourceID(session.id))
+            preferences.removeObject(forKey: PreferenceKey.title(session.id))
+        }
         if activeAudioSessionID == session.id { activeAudioSessionID = nil }
         if focusedSessionID == session.id { focusedSessionID = nil }
+    }
+
+    func forgetWebDAVSource() throws {
+        try webDAVSourceStore.clear()
+        for session in sessions where savedRemoteVideoURL(for: session) != nil {
+            session.clear()
+            preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
+            preferences.removeObject(forKey: PreferenceKey.remoteSourceID(session.id))
+            preferences.removeObject(forKey: PreferenceKey.title(session.id))
+            if activeAudioSessionID == session.id { activeAudioSessionID = nil }
+            if focusedSessionID == session.id { focusedSessionID = nil }
+        }
+    }
+
+    func loadDemoWall() {
+        let demoNames = ["DemoSpace1", "DemoSpace2", "DemoSpace3"]
+        let demoURLs = demoNames.compactMap { Bundle.main.url(forResource: $0, withExtension: "mp4") }
+        guard !demoURLs.isEmpty else { return }
+
+        if !isDemoMode {
+            layoutBeforeDemo = layout
+            playingSessionIDsBeforeDemo = Set(
+                sessions.filter { $0.wantsToPlay || $0.isPlaying }.map(\.id)
+            )
+            sessions.forEach { $0.pause() }
+        }
+        isDemoMode = true
+        focusedSessionID = nil
+        swapSourceSessionID = nil
+        layout = .nine
+        for (index, session) in demoSessions.enumerated() {
+            if !session.hasMedia {
+                session.load(
+                    url: demoURLs[index % demoURLs.count],
+                    displayName: "示例画面 \(index + 1)"
+                )
+            }
+        }
+        playAllVisible()
+    }
+
+    func exitDemoWall() {
+        guard isDemoMode else { return }
+        demoSessions.forEach { $0.pause() }
+        isDemoMode = false
+        focusedSessionID = nil
+        swapSourceSessionID = nil
+        if let layoutBeforeDemo {
+            layout = layoutBeforeDemo
+            self.layoutBeforeDemo = nil
+        }
+        for session in sessions where playingSessionIDsBeforeDemo.contains(session.id) {
+            session.play()
+        }
+        playingSessionIDsBeforeDemo.removeAll()
+    }
+
+    private func reconcileVisibilityPlayback() {
+        guard !isImmersivePresented else { return }
+        let visibleIDs = Set(visibleSessions.map(\.id))
+        for session in activeSessions where !visibleIDs.contains(session.id) {
+            session.pause()
+        }
     }
 
     private func save(bookmark: Data, title: String, for id: Int) {
@@ -207,11 +365,18 @@ final class VideoWallStore: ObservableObject {
             if let remoteVideoURL = savedRemoteVideoURL(for: session) {
                 let title = preferences.string(forKey: PreferenceKey.title(session.id))
                     ?? "画面 \(session.id + 1)"
+                let savedSourceID = preferences.string(forKey: PreferenceKey.remoteSourceID(session.id))
+                    .flatMap(UUID.init(uuidString:))
                 do {
-                    let playbackURL = try webDAVSourceStore.playbackURL(for: remoteVideoURL)
+                    let playbackURL = try webDAVSourceStore.playbackURL(
+                        for: remoteVideoURL,
+                        expectedSourceID: savedSourceID
+                    )
                     session.load(url: playbackURL, displayName: title)
                 } catch {
-                    session.errorMessage = "WebDAV 凭据不可用，请重新打开该视频。"
+                    preferences.removeObject(forKey: PreferenceKey.remoteVideo(session.id))
+                    preferences.removeObject(forKey: PreferenceKey.remoteSourceID(session.id))
+                    session.errorMessage = "WebDAV 服务器已变更或凭据不可用，请重新打开该视频。"
                 }
                 continue
             }
@@ -242,6 +407,7 @@ final class VideoWallStore: ObservableObject {
         sessionOrder = normalized
     }
 
+    #if DEBUG
     private func seedTestVideosIfNeeded() {
         guard !preferences.bool(forKey: PreferenceKey.hasSeededTestVideos),
               sessions.allSatisfy({ !$0.hasMedia }) else { return }
@@ -293,7 +459,7 @@ final class VideoWallStore: ObservableObject {
         Task { @MainActor [sessions] in
             try? await Task.sleep(for: .seconds(8))
             for session in sessions {
-                let elapsedSeconds = session.player.currentTime().seconds
+                let elapsedSeconds = session.currentPlaybackTime
                 print(
                     "Smoke test channel \(session.id + 1): " +
                     "state=\(session.playbackState), elapsed=\(elapsedSeconds)"
@@ -317,6 +483,7 @@ final class VideoWallStore: ObservableObject {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
             .prefix(sessions.count))
     }
+    #endif
 }
 
 private enum PreferenceKey {
@@ -328,5 +495,6 @@ private enum PreferenceKey {
     static let hasSeededTestVideos = "videoWall.hasSeededTestVideos"
     static func bookmark(_ id: Int) -> String { "videoWall.slot.\(id).bookmark" }
     static func remoteVideo(_ id: Int) -> String { "videoWall.slot.\(id).remoteVideo" }
+    static func remoteSourceID(_ id: Int) -> String { "videoWall.slot.\(id).remoteSourceID" }
     static func title(_ id: Int) -> String { "videoWall.slot.\(id).title" }
 }
